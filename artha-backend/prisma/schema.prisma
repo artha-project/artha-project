@@ -1,0 +1,299 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  USER
+}
+
+enum ExamMode {
+  MOCK_TEST
+  FULL_LENGTH
+  PRACTICE_SET
+}
+
+enum QuestionSelectionType {
+  AUTO
+  MANUAL
+}
+
+model User {
+  id                String   @id @default(uuid())
+  email             String   @unique
+  phone             String?  @unique
+  password          String
+  name              String
+  currentStatus     String?
+  state             String?
+  preferredLanguage String   @default("english")
+  isEmailVerified   Boolean  @default(false)
+  isPhoneVerified   Boolean  @default(false)
+  role              Role     @default(USER)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  subscriptions      Subscription[]
+  payments           Payment[]
+  counselingSessions CounselingSession[]
+  testAttempts       TestAttempt[]
+  progress           UserProgress?
+  reports            Report[]
+}
+
+model AdminUser {
+  id        String   @id @default(uuid())
+  email     String   @unique
+  password  String
+  name      String
+  role      Role     
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  counselingSessions CounselingSession[]
+}
+
+model Subscription {
+  id                   String   @id @default(uuid())
+  userId               String
+  packageType          String
+  hasReportAccess      Boolean  @default(true)
+  hasCoaching          Boolean  @default(false)
+  hasMentalHealth      Boolean  @default(false)
+  coachingSessions     Int      @default(0)
+  mentalHealthSessions Int      @default(0)
+  startDate            DateTime @default(now())
+  endDate              DateTime
+  isActive             Boolean  @default(true)
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Payment {
+  id                String   @id @default(uuid())
+  userId            String
+  packageType       String
+  amount            Int
+  currency          String   @default("INR")
+  razorpayOrderId   String   @unique
+  razorpayPaymentId String?
+  razorpaySignature String?
+  status            String
+  failureReason     String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model CounselingSession {
+  id          String   @id @default(uuid())
+  userId      String
+  sessionType String
+  scheduledAt DateTime
+  duration    Int      @default(30)
+  meetingLink String?
+  counselorId String?
+  status      String
+  notes       String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  counselor AdminUser? @relation(fields: [counselorId], references: [id])
+}
+
+model UserProgress {
+  id              String   @id @default(uuid())
+  userId          String   @unique
+  currentMonth    Int      @default(1)
+  studyHours      Int      @default(0)
+  mockScore       Float?
+  topicsCompleted String[]
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Analytics {
+  id             String   @id @default(uuid())
+  date           DateTime @unique @db.Date
+  totalTests     Int      @default(0)
+  completedTests Int      @default(0)
+  totalRevenue   Int      @default(0)
+  newUsers       Int      @default(0)
+  createdAt      DateTime @default(now())
+}
+
+model Exam {
+  id              String  @id @default(uuid()) // ExamID
+  name            String  @unique // ExamName
+  category        String  @unique // ExamName
+  subCategory     String?
+  totalMarks      Float?
+  durationMinutes Int
+  totalQuestions  Int
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  subjects          Subject[]
+  tests             Test[]
+  suitabilityScores SuitabilityScore[]
+}
+
+model Subject {
+  id          String   @id @default(uuid())
+  examId      String
+  subjectName String
+  weightage   Float?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  exam    Exam       @relation(fields: [examId], references: [id], onDelete: Cascade)
+  syllabi Syllabus[]
+}
+
+model Syllabus {
+  id          String   @id @default(uuid())
+  subjectId   String
+  chapterName String
+  weightage   Float?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  subject   Subject    @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  questions Question[]
+}
+
+model Question {
+  id            String   @id @default(uuid())
+  syllabusId    String
+  question      String
+  options       Json
+  correctAnswer String
+  explanation   String?
+  difficulty    String
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  syllabus      Syllabus            @relation(fields: [syllabusId], references: [id], onDelete: Cascade)
+  testQuestions TestQuestion[]
+  answers       TestAttemptAnswer[]
+}
+
+model Test {
+  id              String   @id @default(uuid())
+  examId          String
+  name            String
+
+  testCategory    String?     // ✅ NEW
+  testMode        String?     // ✅ NEW
+  durationMinutes Int?        // ✅ NEW
+  totalQuestions  Int?        // ✅ NEW
+  negativeMarking Float?      // ✅ NEW
+  passingScore    Float?      // ✅ NEW
+  instructions    String?     // ✅ NEW
+  questionSelection String?   // ✅ NEW
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  exam      Exam           @relation(fields: [examId], references: [id], onDelete: Cascade)
+  questions TestQuestion[]
+  attempts  TestAttempt[]
+}
+model TestQuestion {
+  id String @id @default(uuid())
+
+  testId     String
+  questionId String
+
+  // Snapshot fields
+  questionText  String
+  options       Json
+  correctAnswer String
+  explanation   String?
+  difficulty    String
+
+  marks         Float @default(1)
+  negativeMarks Float @default(0)
+
+  test     Test     @relation(fields: [testId], references: [id], onDelete: Cascade)
+  question Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@unique([testId, questionId])
+}
+
+model TestAttempt {
+  id          String    @id @default(uuid())
+  userId      String
+  testId      String
+  status      String
+  totalScore  Float?
+  startedAt   DateTime  @default(now())
+  completedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  user             User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  test             Test                @relation(fields: [testId], references: [id], onDelete: Cascade)
+  answers          TestAttemptAnswer[]
+  SuitabilityScore SuitabilityScore[]
+  reports          Report[]
+}
+
+model TestAttemptAnswer {
+  attemptId      String
+  questionId     String
+  selectedAnswer String
+  correctAnswer  String
+  isCorrect      Boolean
+  explanation    String?
+
+  attempt  TestAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  question Question    @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@id([attemptId, questionId])
+}
+
+model SuitabilityScore {
+  id               String   @id @default(uuid())
+  testAttemptId    String
+  examId           String
+  suitabilityScore Float
+  rank             Int
+  aptitudeMatch    Float
+  personalityMatch Float
+  createdAt        DateTime @default(now())
+
+  testAttempt TestAttempt @relation(fields: [testAttemptId], references: [id], onDelete: Cascade)
+  exam        Exam        @relation(fields: [examId], references: [id])
+
+  @@unique([testAttemptId, examId])
+}
+
+model Report {
+  id            String   @id @default(uuid())
+  userId        String
+  testAttemptId String
+  content       String
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  testAttempt TestAttempt @relation(fields: [testAttemptId], references: [id], onDelete: Cascade)
+}
